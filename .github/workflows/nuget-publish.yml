@@ -39,7 +39,7 @@ jobs:
         uses: simplify9/.github/.github/actions/determine-semver@main
         with:
           major: '10'
-          minor: '1'
+          minor: '2'
           # Only the default branch gets a release version; others get a prerelease.
           release-branch: ${{ github.event.repository.default_branch }}
           current-ref: ${{ github.ref_name }}

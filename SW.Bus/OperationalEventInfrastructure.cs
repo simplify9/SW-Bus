@@ -196,7 +196,18 @@ internal sealed class BusMetrics
         OperationalEventDropped = meter.CreateCounter<long>("sw_bus_operational_event_dropped_total");
         ProcessingLatencyMs = meter.CreateHistogram<double>("sw_bus_processing_latency_ms");
         PublishLatencyMs = meter.CreateHistogram<double>("sw_bus_publish_latency_ms");
+        SignalsSent = meter.CreateCounter<long>("sw_bus_signals_sent_total");
+        SignalsDropped = meter.CreateCounter<long>("sw_bus_signals_dropped_total", description: "Signals not sent, tagged with the reason.");
+        SignalsReceived = meter.CreateCounter<long>("sw_bus_signals_received_total");
+        SignalsUnhandled = meter.CreateCounter<long>("sw_bus_signals_unhandled_total", description: "Signals received with no receiver for their type.");
+        SignalsFailed = meter.CreateCounter<long>("sw_bus_signals_failed_total", description: "Receiver calls that threw.");
     }
+
+    public Counter<long> SignalsSent { get; }
+    public Counter<long> SignalsDropped { get; }
+    public Counter<long> SignalsReceived { get; }
+    public Counter<long> SignalsUnhandled { get; }
+    public Counter<long> SignalsFailed { get; }
 
     public Counter<long> PublishStarted { get; }
     public Counter<long> PublishCompleted { get; }

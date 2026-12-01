@@ -73,6 +73,10 @@ The exchange used for publishing is `v3.{environment}`. Dead-letter exchange is 
 
 `IBroadcast` / `IListen<T>` — fan-out to all running instances via a per-instance `NodeExchange` (keyed by `NodeId`). Use this instead of `IPublish` when every service instance should receive the message.
 
+### Signals (10.2)
+
+`ISignal` / `IReceiveSignal<T>` (`SW.Bus/Signals/`) — transient, topic-routed notifications across applications: topic exchange `v3.{env}.signals`, one exclusive auto-delete queue per receiving node (`v3.{env}.signals[.{app}]:{nodeId}`, TTL + max-length + drop-head), non-persistent, unconfirmed, no retry or dead letter. `SignalSender` never waits on the broker beyond `SendTimeout` and never throws because of it (drops and counts instead; `BusConnection.PublisherBlocked` makes it drop at once during a memory/disk alarm). Keep it additive: it must not change anything `IPublish`/`IBroadcast` do.
+
 ### Monitoring Stack
 
 - `IConsumerReader` — live queue stats from RabbitMQ Management API (cached, configurable via `MonitoringCacheSeconds`)
