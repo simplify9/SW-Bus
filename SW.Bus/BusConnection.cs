@@ -79,6 +79,13 @@ internal sealed class BusConnection : IHostedService, IBusConnectionStatus, IAsy
     public string LastError { get; private set; }
 
     /// <summary>
+    /// True while the broker blocks the publisher connection (a memory or disk alarm). The broker then stops
+    /// reading the connection, so anything sent on it waits until the alarm clears. Signals are dropped
+    /// instead of waiting.
+    /// </summary>
+    internal bool PublisherBlocked { get; private set; }
+
+    /// <summary>
     /// Set by the consumer service when it stopped with handlers still running past the drain. Their
     /// messages are already requeued by the broker; closing the consumer connection would only wait
     /// for the handlers, so it closes in the background instead.
@@ -124,8 +131,26 @@ internal sealed class BusConnection : IHostedService, IBusConnectionStatus, IAsy
             connection.RecoverySucceededAsync += (_, _) =>
             {
                 logger.LogInformation("RabbitMQ {Connection} connection recovered.", publisher ? "publisher" : "consumer");
+                // A recovered connection starts unblocked; the broker blocks it again if the alarm is still on.
+                if (publisher) PublisherBlocked = false;
                 return Task.CompletedTask;
             };
+            if (publisher)
+            {
+                connection.ConnectionBlockedAsync += (_, args) =>
+                {
+                    PublisherBlocked = true;
+                    logger.LogWarning("RabbitMQ is blocking the publisher connection: {Reason}. Publishes wait until it stops.",
+                        args.Reason);
+                    return Task.CompletedTask;
+                };
+                connection.ConnectionUnblockedAsync += (_, _) =>
+                {
+                    PublisherBlocked = false;
+                    logger.LogInformation("RabbitMQ stopped blocking the publisher connection.");
+                    return Task.CompletedTask;
+                };
+            }
             connection.ConnectionRecoveryErrorAsync += (_, args) =>
             {
                 LastError = args.Exception.Message;

@@ -26,6 +26,7 @@ The library ships as three complementary NuGet packages:
 4. [Publishing Messages](#publishing-messages)
 5. [Consuming Messages](#consuming-messages)
 6. [Broadcasting & Listeners](#broadcasting--listeners)
+6b. [Signals (10.2)](#signals-102)
 7. [Per-Queue Configuration](#per-queue-configuration)
 8. [Extended Consumer Options (IConsumeExtended)](#extended-consumer-options-iconsumeextended)
 9. [Monitoring — IConsumerReader](#monitoring--iconsumerreader)
@@ -40,12 +41,14 @@ The library ships as three complementary NuGet packages:
 18. [Testing](#testing)
 19. [Dependencies](#dependencies)
 20. [Concurrency, Publisher Confirms and Shutdown](#concurrency-publisher-confirms-and-shutdown)
-21. [Upgrading to 10.1](#upgrading-to-101)
+21. [Upgrading to 10.2](#upgrading-to-102)
+22. [Upgrading to 10.1](#upgrading-to-101)
 
 ## Features
 
 - 🚌 **Simple Message Publishing** — typed and string-based `IPublish`
 - 📡 **Broadcasting** — fan-out to all application instances via `IBroadcast` / `IListen<T>`
+- ⚡ **Signals** — transient, topic-routed notifications for live updates between any applications via `ISignal` / `IReceiveSignal<T>`; never blocks the sender
 - 🔄 **Automatic Retries** — configurable per-queue retry counts and delay with dead-letter routing
 - 🎯 **Typed Consumers** — `IConsume<T>` with strongly-typed message deserialization
 - ⚙️ **Extended Consumer Options** — per-consumer prefetch and priority via `IConsumeExtended`
@@ -255,6 +258,70 @@ public class PricingUpdatedListener : IListen<PricingUpdated>
 services.AddBusListen();                                            // scan calling assembly
 services.AddBusListen(typeof(PricingUpdatedListener).Assembly);    // specific assembly
 ```
+
+Broadcasts reach only the instances of the **sending** application (`ApplicationName`), and each one is persisted, confirmed, retried and dead-lettered like a message. For live updates that any service sends and any service's instances receive, use [signals](#signals-102).
+
+---
+
+## Signals (10.2)
+
+A signal is a small, **transient** notification that something happened, for live updates: a screen to refresh, a progress bar, who is online. Any application can send one; every instance of every application subscribed to a matching topic gets a copy.
+
+A signal is **not** a message. It is not persisted, not confirmed, not retried and not dead-lettered, it expires if no one takes it in time, and an instance that was away misses it. Send only what can be lost: a hint to refetch ("order 42 changed"), never the data itself, and never work that must happen.
+
+```csharp
+// Send (any application)
+services.AddBusSignals();                                  // ISignal, a singleton
+
+public class OrderSaved(ISignal signal)
+{
+    public async Task After(Order o)
+    {
+        // after the data is committed; returns false when the signal was dropped
+        await signal.Send($"orders.changed.{o.CustomerId}", new OrderChanged { Id = o.Id });
+    }
+}
+```
+
+```csharp
+// Receive (the applications that care, e.g. one holding browser connections)
+public class OrderChangedReceiver(IHubContext<LiveHub> hub) : IReceiveSignal<OrderChanged>
+{
+    public Task Process(string topic, OrderChanged message) =>
+        hub.Clients.Group($"order:{message.Id}").SendAsync("changed", message);
+}
+
+if (!noConsume)
+    services.AddBusSignalReceivers(o =>
+    {
+        o.Subscribe("orders.#");                     // '*' = one word, '#' = any number of words
+        o.OnSignalsMissed = (sp, ct) => Task.CompletedTask; // after a broker outage: tell clients to refetch
+    }, typeof(OrderChangedReceiver).Assembly);
+```
+
+**How it works.** Signals go to one topic exchange per environment, `v3.{env}.signals`, shared by every application. Each receiving instance has a queue of its own, `v3.{env}.signals[.{app}]:{nodeId}`, exclusive and auto-deleted: the broker removes it when the instance goes away, and the client re-declares it, with its bindings and consumer, when the connection recovers. No queue is created per user, topic or receiver, so the broker's load grows with the number of instances, not with what they serve.
+
+**Sending never waits on the broker and never throws because of it.** `Send` returns `false` and counts the drop (`sw_bus_signals_dropped_total`, tagged with the reason) when the bus is not connected yet or any more, when the broker is blocking publishers (a memory or disk alarm, dropped at once), or when the send takes longer than `SendTimeout` (2 s). Signals use a channel of the publisher connection, without confirms, as transient messages. `Send` throws `ArgumentException` only for the caller's mistakes: an empty topic, one over 255 bytes or with a wildcard, or a message larger than `MaxMessageBytes` (64 KB).
+
+**Receiving.** Each signal is handled once per instance, at most, in a DI scope of its own, by every receiver of its type, `Concurrency` (4) at a time, so receivers must be safe to run in parallel. It is acknowledged after its receivers ran, whatever they did; a receiver that throws is logged (at most every 30 s) and counted (`sw_bus_signals_failed_total`). A signal whose type nobody receives is acknowledged and counted (`sw_bus_signals_unhandled_total`). The type is matched by its contract (`[Contract]`) when it has one, otherwise by its short class name.
+
+**Limits on the broker.** A signal waiting longer than `MessageTtl` (30 s) in an instance's queue expires, and past `MaxQueueLength` (10,000) the oldest are dropped, so a slow or stuck instance never makes the broker hold more than that.
+
+| `SignalOptions` | Default | |
+|---|---|---|
+| `SendTimeout` | 2 s | Longest a send may take before it is dropped |
+| `MaxMessageBytes` | 64 KB | Larger signals throw |
+
+| `SignalReceiverOptions` | Default | |
+|---|---|---|
+| `Subscribe(pattern)` | (required) | Topic patterns this instance receives |
+| `MessageTtl` | 30 s | Signals older than this expire in the queue |
+| `MaxQueueLength` | 10,000 | Past this, the oldest are dropped |
+| `Concurrency` | 4 | Signals handled at the same time |
+| `Prefetch` | 32 | Unacknowledged signals sent ahead; at least `Concurrency` |
+| `OnSignalsMissed` | none | Called after the broker connection recovered |
+
+Like `AddBusConsume`, gate `AddBusSignalReceivers` behind a setting for local runs: a local process with a shared environment's name would otherwise receive that environment's signals.
 
 ---
 
@@ -1037,6 +1104,8 @@ dotnet test SW.Bus.IntegrationTests/SW.Bus.IntegrationTests.csproj
 
 **`PublishedValuesTests`**: values published beside the body reach the consumer as bus values.
 
+**`SignalTests`**: every subscribed instance gets each signal once; topic patterns choose what an instance receives; a failing receiver or a type nobody receives loses only that signal; the instance queue is exclusive, auto-deleted and carries its TTL, length and drop-head; a full queue drops the oldest; signals older than the TTL expire; receivers run up to the concurrency at once; bad topics and oversized signals throw; a blocking broker makes sends drop at once and they resume when it stops; a stopped broker makes sends drop within the timeout, and receivers come back with it with `OnSignalsMissed` called and one consumer; a stopped instance leaves no queue behind.
+
 #### Structure
 
 | File | Role |
@@ -1112,6 +1181,10 @@ When the host stops, the bus:
 Messages prefetched but not started, and any still running when the drain times out, are unacknowledged and return to their queue when the channel closes, to be processed again by another node. The .NET host's own `HostOptions.ShutdownTimeout` (30 s by default) and, on Kubernetes, `terminationGracePeriodSeconds` (30 s by default) must leave room for the drain.
 
 ---
+
+## Upgrading to 10.2
+
+10.2 adds [signals](#signals-102) and changes nothing that exists: no interface, option, queue, exchange or binding of 10.1 is touched, so 10.1 and 10.2 nodes run side by side. The signal exchange `v3.{env}.signals` is declared only by applications that call `AddBusSignals` or `AddBusSignalReceivers`. The bus now also logs when the broker blocks and unblocks the publisher connection (a memory or disk alarm).
 
 ## Upgrading to 10.1
 

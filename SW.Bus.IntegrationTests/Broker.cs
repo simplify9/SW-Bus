@@ -90,6 +90,16 @@ public static class Broker
         return json != null && json.RootElement.TryGetProperty("consumers", out var consumers) ? consumers.GetInt64() : 0;
     }
 
+    /// <summary>
+    /// A queue as the management API describes it (durable, exclusive, auto_delete, arguments...), or null
+    /// when it doesn't exist. Works for exclusive queues, which a passive declare from another connection can't see.
+    /// </summary>
+    public static async Task<JsonElement?> ManagementQueue(RabbitMqContainer container, string queue)
+    {
+        using var json = await Management(container, $"/api/queues/%2F/{Uri.EscapeDataString(queue)}");
+        return json?.RootElement.Clone();
+    }
+
     /// <summary>The prefetch of each consumer of a queue, as the broker holds it.</summary>
     public static async Task<long[]> ManagementPrefetch(RabbitMqContainer container, string queue)
     {

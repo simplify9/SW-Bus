@@ -339,6 +339,12 @@ namespace SW.Bus
         public string DeadLetterExchange { get; }
 
         /// <summary>
+        /// The topic exchange signals go to (<see cref="ISignal"/>): one per environment and shared by every
+        /// application, so any service can signal the nodes of any other. <c>v3.{environment}.signals</c>.
+        /// </summary>
+        public string SignalExchange => $"{versionPrefix}{environment}.signals".ToLower();
+
+        /// <summary>
         /// Gets the environment name passed into the bus options constructor.
         /// </summary>
         public string EnvironmentName => environment;
