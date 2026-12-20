@@ -226,6 +226,33 @@ public class SecureConsumer : IConsume<SecureMessage>
 }
 ```
 
+### User tokens
+
+A message published by a signed-in user carries that user as a token, signed with `BusOptions.Token` (the `Token` configuration section unless set in code). Consumers and listeners check it with their own `Token`, so services that share a broker need the same key, issuer and audience.
+
+A message whose token cannot be validated is not retried: by default it goes straight to the bad queue. `BusOptions.OnInvalidUserToken`, or `Bus:OnInvalidUserToken` in configuration, can instead process it without a user (`ContinueAnonymous`, `ContinueAnonymousSilently`).
+
+#### Changing the key without losing messages
+
+While services change their key one after another, some sign with the new key and others still with the old one. `BusOptions.AdditionalUserTokenKeys` lists keys a service accepts on messages besides its own. Set it in code or in configuration:
+
+```bash
+Bus__AdditionalUserTokenKeys__0=the-other-key
+```
+
+Finish each step on **every** service that shares the broker before starting the next:
+
+1. **Accept the new key.** Deploy with the new key as an additional one. The old key still signs. Every service must run a version of the package that has this option.
+2. **Sign with the new key.** Deploy with `Token:Key` set to the new key and the old key as the additional one.
+3. **Drop the old key.** Remove the additional key once no message signed with the old one is left in the queues, including those waiting in retry queues (by default up to 5 retries, 60 seconds apart). Messages in bad queues that you mean to process again need the old key too; their tokens expire 7 days after they were published.
+
+Details:
+
+- Publishing always signs with `Token:Key`. A service's own key is tried first, then the additional ones in order. Issuer, audience and expiry are checked for all of them, so keep the issuer and audience unchanged during the change.
+- It applies only to messages on the bus, broadcasts included. HTTP authentication does not read these keys: people and services calling your API with a token signed with the old key need their own plan.
+- `AddBus` throws when an additional key is blank or too short to sign with, or when `Token` has no key, issuer or audience. Listing the current key as an additional one is harmless.
+- Keep the keys where you keep `Token:Key`; they are as secret as it is.
+
 ### Consumer registration
 
 ```csharp
@@ -992,6 +1019,8 @@ services.AddBus(config =>
     config.Token.Key      = "your-secret-key";
     config.Token.Issuer   = "your-issuer";
     config.Token.Audience = "your-audience";
+    config.AdditionalUserTokenKeys.Add("another-accepted-key");    // while changing the key; also Bus:AdditionalUserTokenKeys
+    config.OnInvalidUserToken = InvalidUserTokenBehavior.Fail;     // or ContinueAnonymous, ContinueAnonymousSilently
 
     // ── Operational events pipeline ───────────────────────────────────────
     config.OperationalEventsEnabled         = true;
@@ -1103,6 +1132,8 @@ dotnet test SW.Bus.IntegrationTests/SW.Bus.IntegrationTests.csproj
 **`DrainAndRetryTests`**: stopping lets running messages finish and acknowledge, and returns the ones not started; a message still running at the drain timeout returns to its queue; a failing message is retried its retry count and then moved to the bad queue with the same headers as before.
 
 **`PublishedValuesTests`**: values published beside the body reach the consumer as bus values.
+
+**`UserTokenKeyTests`**: hosts that sign with different keys process each other's messages and broadcasts, with their user, when each lists the other's key as an additional one; a message signed with a key nobody listed goes to the bad queue without a retry.
 
 **`SignalTests`**: every subscribed instance gets each signal once; topic patterns choose what an instance receives; a failing receiver or a type nobody receives loses only that signal; the instance queue is exclusive, auto-deleted and carries its TTL, length and drop-head; a full queue drops the oldest; signals older than the TTL expire; receivers run up to the concurrency at once; bad topics and oversized signals throw; a blocking broker makes sends drop at once and they resume when it stops; a stopped broker makes sends drop within the timeout, and receivers come back with it with `OnSignalsMissed` called and one consumer; a stopped instance leaves no queue behind.
 

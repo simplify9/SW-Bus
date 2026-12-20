@@ -193,6 +193,21 @@ namespace SW.Bus
         /// signing key than the publisher's). Defaults to <see cref="InvalidUserTokenBehavior.Fail"/>.
         /// </summary>
         public InvalidUserTokenBehavior OnInvalidUserToken { get; set; } = InvalidUserTokenBehavior.Fail;
+
+        /// <summary>
+        /// Keys, besides <see cref="Token"/>'s own, that a consumer or listener accepts on a message's user token,
+        /// so that services sharing a broker can change their signing key one after another without failing each
+        /// other's messages. Empty by default.
+        /// </summary>
+        /// <remarks>
+        /// <para>Only for reading messages: publishing always signs with <see cref="Token"/>'s key, and HTTP
+        /// authentication never uses these. The token's own key is tried first, then these in order; issuer,
+        /// audience and lifetime are checked the same way for all of them. Listing the current key here too is harmless.</para>
+        /// <para>Also read from configuration, "Bus:AdditionalUserTokenKeys" (environment variables
+        /// Bus__AdditionalUserTokenKeys__0, __1...), before the <c>AddBus</c> callback runs. <c>AddBus</c> throws
+        /// when a key is blank or cannot be used to sign, or when <see cref="Token"/> is not set.</para>
+        /// </remarks>
+        public IList<string> AdditionalUserTokenKeys { get; } = new List<string>();
         
         /// <summary>
         /// Headers stamped on every published message, such as which deployment published it. A header the bus

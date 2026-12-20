@@ -397,7 +397,7 @@ namespace SW.Bus
             System.Security.Claims.ClaimsPrincipal user;
             try
             {
-                user = busOptions.Token.ReadJwt(userHeader);
+                user = UserTokens.Read(busOptions, userHeader);
             }
             catch (Exception ex)
             {

@@ -22,7 +22,7 @@ namespace SW.Bus
         /// <param name="configure">Optional action to configure <see cref="BusOptions"/>.</param>
         /// <param name="environmentName">Optional environment name. If not provided, uses the current environment from <see cref="IHostEnvironment"/>.</param>
         /// <returns>The <see cref="IServiceCollection"/> for chaining.</returns>
-        /// <exception cref="BusException">Thrown when the RabbitMQ connection string is not configured.</exception>
+        /// <exception cref="BusException">Thrown when the RabbitMQ connection string is not configured, or a bus setting is not valid.</exception>
         public static IServiceCollection AddBus(this IServiceCollection services, Action<BusOptions> configure = null,
             string environmentName = null)
         {
@@ -47,6 +47,8 @@ namespace SW.Bus
                 busOptions.OnInvalidUserToken = behavior;
             }
 
+            UserTokens.AddConfiguredKeys(busOptions, configuration);
+
             configure?.Invoke(busOptions);
 
             services.AddSingleton(busOptions);
@@ -55,6 +57,8 @@ namespace SW.Bus
 
             if (!busOptions.Token.IsValid)
                 configuration.GetSection(JwtTokenParameters.ConfigurationSection).Bind(busOptions.Token);
+
+            UserTokens.ValidateAdditionalKeys(busOptions);
 
             if (string.IsNullOrEmpty(rabbitUrl))
             {

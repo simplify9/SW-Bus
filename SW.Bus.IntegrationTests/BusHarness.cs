@@ -38,6 +38,7 @@ public sealed class BusHarness : IAsyncDisposable
                 services.TryAddSingleton<WorkPlan>();
                 services.AddSingleton<DynamicMessageTypes>();
                 services.AddSingleton<ReceivedValues>();
+                services.AddSingleton<ReceivedUsers>();
                 services.AddScoped<RequestContext>();
                 services.AddBus(o =>
                 {
