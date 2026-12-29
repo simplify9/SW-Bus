@@ -48,20 +48,44 @@ namespace SW.Bus
             this.busConnection = busConnection;
         }
 
+        /// <summary>
+        /// How many of <paramref name="configured"/> retries a delivery has left, from the
+        /// <c>x-death</c> header the broker adds each time it dead-letters the message to wait.
+        /// </summary>
+        /// <remarks>
+        /// Never throws and never goes below zero. This is read before a delivery's own error
+        /// handling starts, and a publisher can write the header too: one whose first entry had no
+        /// count, or a count no retry could have reached, threw here, so the delivery was neither
+        /// acknowledged nor rejected and held a place in the queue's prefetch for good. A header that
+        /// can't be read, or that counts more deaths than retries are configured, leaves none, so a
+        /// failure sends the message to the dead-letter queue rather than round again.
+        /// </remarks>
+        internal static int RetriesLeft(IDictionary<string, object> headers, int configured)
+        {
+            if (headers == null || !headers.TryGetValue("x-death", out var header) || header is not List<object> deaths)
+                return configured;
+
+            if (deaths.Count == 0 || deaths[0] is not IDictionary<string, object> latest ||
+                !latest.TryGetValue("count", out var counted))
+                return 0;
+
+            long count;
+            switch (counted)
+            {
+                case long l: count = l; break;
+                case int i: count = i; break;
+                case short s: count = s; break;
+                case byte b: count = b; break;
+                default: return 0;
+            }
+
+            if (count < 0 || count >= configured) return 0;
+            return configured - (int)count;
+        }
+
         internal async Task Run(BasicDeliverEventArgs ea, ConsumerDefinition consumerDefinition, IChannel model)
         {
-            var remainingRetryCount = consumerDefinition.RetryCount;
-
-            if (ea.BasicProperties?.Headers != null &&
-                ea.BasicProperties.Headers.ContainsKey("x-death") &&
-                ea.BasicProperties?.Headers?["x-death"] is List<object> xDeathList)
-            {
-                if (xDeathList.Count > 0 && xDeathList.First() is IDictionary<string, object> xDeathDic &&
-                    xDeathDic["count"] is long lngTotalDeath && lngTotalDeath < int.MaxValue)
-                    remainingRetryCount = consumerDefinition.RetryCount - Convert.ToInt32(lngTotalDeath);
-                else
-                    remainingRetryCount = 0;
-            }
+            var remainingRetryCount = RetriesLeft(ea.BasicProperties?.Headers, consumerDefinition.RetryCount);
 
             var message = "";
             var payloadSizeBytes = (long)ea.Body.Length;
@@ -167,7 +191,7 @@ namespace SW.Bus
                     ex.StackTrace,
                     payloadSizeBytes));
 
-                if (remainingRetryCount != 0 && ex is not InvalidUserTokenException)
+                if (remainingRetryCount > 0 && ex is not InvalidUserTokenException)
                 {
                     // reject the message, will be sent to wait queue
                     await model.BasicRejectAsync(ea.DeliveryTag, false);
@@ -229,18 +253,7 @@ namespace SW.Bus
         internal async Task RunNodeMessage(BasicDeliverEventArgs ea, IChannel model,
             ICollection<ListenerDefinition> listeners, Func<Task> refreshConsumers)
         {
-            var remainingRetryCount = busOptions.ListenRetryCount;
-
-            if (ea.BasicProperties?.Headers != null &&
-                ea.BasicProperties.Headers.ContainsKey("x-death") &&
-                ea.BasicProperties?.Headers?["x-death"] is List<object> xDeathList)
-            {
-                if (xDeathList.Count > 0 && xDeathList.First() is IDictionary<string, object> xDeathDic &&
-                    xDeathDic["count"] is long lngTotalDeath && lngTotalDeath < int.MaxValue)
-                    remainingRetryCount = busOptions.ListenRetryCount - Convert.ToInt32(lngTotalDeath);
-                else
-                    remainingRetryCount = 0;
-            }
+            var remainingRetryCount = RetriesLeft(ea.BasicProperties?.Headers, busOptions.ListenRetryCount);
 
             var message = "";
             var payloadSizeBytes = (long)ea.Body.Length;
@@ -296,7 +309,7 @@ namespace SW.Bus
             {
                 stopwatch.Stop();
                 metrics.ProcessingFailed.Add(1);
-                if (remainingRetryCount != 0 && ex is not InvalidUserTokenException)
+                if (remainingRetryCount > 0 && ex is not InvalidUserTokenException)
                 {
                     // reject the message, will be sent to wait queue
                     await model.BasicRejectAsync(ea.DeliveryTag, false);
