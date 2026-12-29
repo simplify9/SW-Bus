@@ -96,9 +96,9 @@ internal class BasicPublisher(
             props.Priority = priority.Value;
         }
 
-        if (requestContext.IsValid && busOptions.Token.IsValid)
+        if (requestContext.IsValid && busOptions.Token.IsValid && busOptions.PublishUserToken)
         {
-            var jwt = busOptions.Token.WriteJwt((ClaimsIdentity)requestContext.User.Identity);
+            var jwt = UserTokens.Write(busOptions, (ClaimsIdentity)requestContext.User.Identity);
             props.Headers.Add(RequestContext.UserHeaderName, jwt);
         }
 

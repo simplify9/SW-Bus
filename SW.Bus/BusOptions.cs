@@ -208,6 +208,42 @@ namespace SW.Bus
         /// when a key is blank or cannot be used to sign, or when <see cref="Token"/> is not set.</para>
         /// </remarks>
         public IList<string> AdditionalUserTokenKeys { get; } = new List<string>();
+
+        /// <summary>
+        /// The audience written on a message's user token and expected of one. Unset, it is
+        /// <see cref="Token"/>'s audience, as it always was - and then a token taken from a message is
+        /// also one the service's HTTP API accepts, for as long as it lives. Set it to a name of the bus's
+        /// own and a message's token is good for messages only.
+        /// </summary>
+        /// <remarks>
+        /// Every service sharing the broker must accept an audience before any of them writes it: list it in
+        /// <see cref="AdditionalUserTokenAudiences"/> everywhere first, then set it here. Also read from
+        /// configuration, "Bus:UserTokenAudience", before the <c>AddBus</c> callback runs.
+        /// </remarks>
+        public string UserTokenAudience { get; set; }
+
+        /// <summary>
+        /// Audiences, besides the one this service writes, that a consumer or listener accepts on a message's
+        /// user token, so that services sharing a broker can change audience one after another. Empty by
+        /// default. Only for reading messages; HTTP authentication never uses these. Also read from
+        /// configuration, "Bus:AdditionalUserTokenAudiences" (Bus__AdditionalUserTokenAudiences__0, __1...).
+        /// </summary>
+        public IList<string> AdditionalUserTokenAudiences { get; } = new List<string>();
+
+        /// <summary>
+        /// How long a message's user token is good for from the moment it is published. Unset, the token
+        /// helper's own default, 7 days. It has to outlast a message's wait: its retries, and its stay in
+        /// a bad queue if it is to be processed again from there with its user. Also read from
+        /// configuration, "Bus:UserTokenLifetime", as a time span ("01:00:00").
+        /// </summary>
+        public TimeSpan? UserTokenLifetime { get; set; }
+
+        /// <summary>
+        /// Whether a message published by a signed-in user carries that user as a token. True by default.
+        /// False, messages carry no user and consumers process them without one: for services where no
+        /// consumer reads the user. Also read from configuration, "Bus:PublishUserToken".
+        /// </summary>
+        public bool PublishUserToken { get; set; } = true;
         
         /// <summary>
         /// Headers stamped on every published message, such as which deployment published it. A header the bus
