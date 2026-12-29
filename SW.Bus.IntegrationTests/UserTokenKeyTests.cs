@@ -148,6 +148,50 @@ public class UserTokenKeyTests
         CollectionAssert.AreEqual(new[] { "from-new:sam" }, Received(finished));
     }
 
+    [TestMethod]
+    public async Task During_an_audience_change_messages_pass_both_ways_with_their_user()
+    {
+        var hosts = await Task.WhenAll(
+            Start("audaccepting", NewKey, configure: o => o.AdditionalUserTokenAudiences.Add("bus")),
+            Start("audchanged", NewKey, configure: o => { o.UserTokenAudience = "bus"; o.AdditionalUserTokenAudiences.Add("audience"); }),
+            Start("audleftbehind", NewKey));
+        await using var accepting = hosts[0];
+        await using var changed = hosts[1];
+        await using var leftBehind = hosts[2];
+
+        await Publish(accepting, new SignedPlaced { Number = "old-audience" });
+        await Publish(changed, new SignedPlaced { Number = "bus-audience" });
+
+        foreach (var host in new[] { accepting, changed })
+        {
+            Assert.IsTrue(await Broker.Eventually(() => Received(host).Length == 2), $"{host.Options.ApplicationName} is missing a message");
+            CollectionAssert.AreEquivalent(new[] { "old-audience:sam", "bus-audience:sam" }, Received(host));
+        }
+
+        // Never told about the bus's audience: the reason every service accepts it before any writes it.
+        Assert.IsTrue(await Broker.Eventually(async () =>
+            Received(leftBehind).Length == 1 && (await Broker.Queue(_container, BadQueue(leftBehind))).Messages == 1));
+        CollectionAssert.AreEqual(new[] { "old-audience:sam" }, Received(leftBehind));
+    }
+
+    [TestMethod]
+    public async Task With_publishing_the_user_turned_off_a_message_carries_none()
+    {
+        var hosts = await Task.WhenAll(
+            Start("silent", NewKey, configure: o => o.PublishUserToken = false),
+            Start("hearing", NewKey));
+        await using var silent = hosts[0];
+        await using var hearing = hosts[1];
+
+        await Publish(silent, new SignedPlaced { Number = "no-user" });
+
+        foreach (var host in new[] { silent, hearing })
+        {
+            Assert.IsTrue(await Broker.Eventually(() => Received(host).Length == 1));
+            CollectionAssert.AreEqual(new[] { "no-user:nobody" }, Received(host));
+        }
+    }
+
     private static Task<BusHarness> Start(string application, string key, string? additionalKey = null,
         Action<BusOptions>? configure = null) =>
         BusHarness.StartAsync(_container.GetConnectionString(), o =>

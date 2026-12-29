@@ -253,6 +253,25 @@ Details:
 - `AddBus` throws when an additional key is blank or too short to sign with, or when `Token` has no key, issuer or audience. Listing the current key as an additional one is harmless.
 - Keep the keys where you keep `Token:Key`; they are as secret as it is.
 
+#### Keeping a message's token from working anywhere else
+
+By default the token on a message is signed with the same key, issuer and audience as the tokens your HTTP API accepts, and it is good for 7 days. Anyone who can read a queue, a bad queue included, can then call the API as the user who published the message. Three settings, in code on `BusOptions` or in configuration, narrow that:
+
+| Setting | Configuration | What it does |
+|---|---|---|
+| `UserTokenAudience` | `Bus__UserTokenAudience` | The audience written on message tokens and expected of them. Give the bus a name of its own, different from `Token:Audience`, and a message's token is refused by the API. |
+| `AdditionalUserTokenAudiences` | `Bus__AdditionalUserTokenAudiences__0`, `__1`... | Audiences a service also accepts when reading, for the change below. |
+| `UserTokenLifetime` | `Bus__UserTokenLifetime` (`01:00:00`) | How long a message's token is good for. It has to outlast the message's retries, and its stay in a bad queue if you process messages from there with their user. |
+| `PublishUserToken` | `Bus__PublishUserToken` (`false`) | Send no user at all. For services where no consumer reads the user. |
+
+Changing the audience is done like changing the key. Finish each step on **every** service that shares the broker before starting the next, or services dead-letter each other's messages:
+
+1. **Accept the new audience.** Deploy with it in `AdditionalUserTokenAudiences`. The old audience is still written. Every service must run a version of the package that has these settings.
+2. **Write the new audience.** Deploy with `UserTokenAudience` set to it and the old audience (your `Token:Audience`) in `AdditionalUserTokenAudiences`.
+3. **Drop the old audience.** Remove it from `AdditionalUserTokenAudiences` once no message carrying it is left in the queues, retry queues included. Until then a token from an old message is still one the API accepts.
+
+Turning `PublishUserToken` off needs no order between services: a message without a token is processed without a user everywhere.
+
 ### Consumer registration
 
 ```csharp

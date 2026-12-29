@@ -48,6 +48,7 @@ namespace SW.Bus
             }
 
             UserTokens.AddConfiguredKeys(busOptions, configuration);
+            UserTokens.AddConfiguredScope(busOptions, configuration);
 
             configure?.Invoke(busOptions);
 
@@ -59,6 +60,7 @@ namespace SW.Bus
                 configuration.GetSection(JwtTokenParameters.ConfigurationSection).Bind(busOptions.Token);
 
             UserTokens.ValidateAdditionalKeys(busOptions);
+            UserTokens.ValidateScope(busOptions);
 
             if (string.IsNullOrEmpty(rabbitUrl))
             {
