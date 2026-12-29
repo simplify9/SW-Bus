@@ -27,6 +27,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\SW.Bus\SW.Bus.csproj" />
+    <ProjectReference Include="..\SW.Bus.RabbitMqViewer\SW.Bus.RabbitMqViewer.csproj" />
   </ItemGroup>
 
 

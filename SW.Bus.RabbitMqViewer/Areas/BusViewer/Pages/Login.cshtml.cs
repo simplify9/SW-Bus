@@ -3,6 +3,7 @@ using System.Security.Claims;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using Microsoft.Extensions.Configuration;
@@ -40,8 +41,18 @@ public class LoginModel : PageModel
         [FromServices] IConfiguration config,
         [FromServices] ViewerOptions options)
     {
+        // The login only means something in Basic mode, and only once both credentials are set: an
+        // unset one would otherwise be matched by an empty field.
+        if (options.AuthMode != ViewerAuthMode.Basic)
+            return NotFound();
         var expectedUser = config[options.UsernameConfigKey] ?? string.Empty;
         var expectedPass = config[options.PasswordConfigKey] ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(expectedUser) || string.IsNullOrWhiteSpace(expectedPass))
+        {
+            Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
+            ErrorMessage = $"Sign-in isn't set up: {options.UsernameConfigKey} and {options.PasswordConfigKey} must both be configured.";
+            return Page();
+        }
 
         if (!SlowEquals(Username, expectedUser) || !SlowEquals(Password, expectedPass))
         {
