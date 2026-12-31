@@ -436,7 +436,7 @@ namespace SW.Bus
                 correlationHeader = Encoding.UTF8.GetString((byte[])correlationIdHeaderBytes);
             }
 
-            var requestValues = new List<RequestValue> { remainingRetriesValue };
+            var requestValues = new List<RequestValue> { remainingRetriesValue, messageTypeValue };
             
             if (sourceNodeIdValue !=null)
                 requestValues.Add(sourceNodeIdValue);

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
+using System.Security.Claims;
 using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -75,6 +76,33 @@ public class PublishedValuesTests
         var received = harness.Services.GetRequiredService<ReceivedValues>();
         Assert.IsTrue(await Eventually(() => received.Messages.Any(m => m.ContainsKey("small"))),
             "A publish after the refused one never arrived.");
+    }
+
+    [TestMethod]
+    public async Task A_message_carrying_a_user_still_names_its_type()
+    {
+        await using var harness = await BusHarness.StartAsync(_container.GetConnectionString(), SignTokens);
+        var received = harness.Services.GetRequiredService<ReceivedValues>();
+
+        await using (var scope = harness.Services.CreateAsyncScope())
+        {
+            var user = new ClaimsPrincipal(new ClaimsIdentity([new Claim("name", "sam")], "test"));
+            scope.ServiceProvider.GetRequiredService<RequestContext>().Set(user, null, "c-1");
+            await scope.ServiceProvider.GetRequiredService<IPublish>().Publish("carried", "{}");
+        }
+        await using (var scope = harness.Services.CreateAsyncScope())
+            await scope.ServiceProvider.GetRequiredService<IPublish>().Publish("carried", "{}");
+
+        Assert.IsTrue(await Eventually(() => received.Messages.Count == 2), "The messages never arrived.");
+        Assert.IsTrue(received.Messages.All(m => m.GetValueOrDefault("MessageTypeName") == "carried"),
+            "The consumer reads the message type the same way with and without a user.");
+    }
+
+    private static void SignTokens(BusOptions options)
+    {
+        options.Token.Key = "key-0123456789-0123456789-0123456789-0123";
+        options.Token.Issuer = "itest";
+        options.Token.Audience = "itest";
     }
 
     private static async Task<bool> Eventually(Func<bool> condition)
