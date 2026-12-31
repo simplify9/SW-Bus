@@ -34,9 +34,19 @@ public static class BusViewerExtensions
         configure?.Invoke(options);
         services.AddSingleton(options);
 
-        // Guard: prevent silent anonymous exposure in Production
+        // Guard: prevent silent anonymous exposure. Anywhere but Development, an open viewer is one
+        // somebody asked for; in Production it also needs the second, explicit switch.
         var sp = services.BuildServiceProvider();
         var env = sp.GetService<IHostEnvironment>();
+        if (env != null && !env.IsDevelopment() &&
+            options.AuthMode == ViewerAuthMode.None &&
+            !options.AnonymousChosen)
+        {
+            throw new InvalidOperationException(
+                $"SW.Bus Viewer has no authentication configured, and the environment is '{env.EnvironmentName}', not Development. " +
+                "Call options.RequirePolicy(...) or options.UseBasicAuth(...), " +
+                "or options.AllowAnonymous() if it is meant to be open.");
+        }
         if (env?.IsProduction() == true &&
             options.AuthMode == ViewerAuthMode.None &&
             !options.AllowAnonymousInProduction)
@@ -77,7 +87,9 @@ public static class BusViewerExtensions
         {
             switch (options.AuthMode)
             {
-                case ViewerAuthMode.Policy when !string.IsNullOrWhiteSpace(options.PolicyName):
+                case ViewerAuthMode.Policy:
+                    // The pages carry no [AllowAnonymous] of their own (it would win over this), so
+                    // the policy is what decides. Login and logout stay reachable; they hold nothing.
                     o.Conventions.AuthorizeAreaFolder("BusViewer", "/", options.PolicyName!);
                     break;
 

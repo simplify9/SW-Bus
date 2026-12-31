@@ -13,6 +13,8 @@ public enum ViewerAuthMode
     /// <b>Warning:</b> If the bus environment is <c>Production</c>, using this mode
     /// will throw an <see cref="InvalidOperationException"/> at startup unless
     /// <see cref="ViewerOptions.AllowAnonymousInProduction"/> is explicitly set to <c>true</c>.
+    /// Outside <c>Development</c> it must also be chosen, by calling <see cref="ViewerOptions.AllowAnonymous"/>:
+    /// a viewer registered with no mode at all does not start.
     /// </para>
     /// </summary>
     None,
@@ -71,6 +73,12 @@ public sealed class ViewerOptions
     public bool AllowAnonymousInProduction { get; set; }
 
     /// <summary>
+    /// Whether <see cref="AllowAnonymous"/> was called. Leaving the viewer with no authentication is a
+    /// choice someone makes: outside a Development environment it is refused at startup unless it was.
+    /// </summary>
+    public bool AnonymousChosen { get; private set; }
+
+    /// <summary>
     /// Gets or sets the display title shown in the dashboard header.
     /// Default: <c>"SW.Bus Operations"</c>.
     /// </summary>
@@ -92,8 +100,10 @@ public sealed class ViewerOptions
     /// </example>
     public ViewerOptions RequirePolicy(string policyName)
     {
+        if (string.IsNullOrWhiteSpace(policyName))
+            throw new ArgumentException("A policy name is required: an empty one would leave the viewer open.", nameof(policyName));
         AuthMode   = ViewerAuthMode.Policy;
-        PolicyName = policyName ?? throw new ArgumentNullException(nameof(policyName));
+        PolicyName = policyName;
         return this;
     }
 
@@ -130,6 +140,7 @@ public sealed class ViewerOptions
     public ViewerOptions AllowAnonymous()
     {
         AuthMode = ViewerAuthMode.None;
+        AnonymousChosen = true;
         return this;
     }
 }

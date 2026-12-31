@@ -961,6 +961,8 @@ builder.Services.AddBusViewer(o => o.UseBasicAuth(
 
 Environment variable equivalents: `BusViewer__Username`, `BusViewer__Password`
 
+Both must be set. While either is empty the login answers `503` and signs nobody in.
+
 #### Mode 2 — Decoupled / policy (recommended for production)
 
 Delegates entirely to the host's authorization pipeline. Any scheme works (JWT, cookie, OIDC, Windows Auth):
@@ -974,7 +976,7 @@ builder.Services.AddBusViewer(o => o.RequirePolicy("OpsOnly"));
 
 #### Mode 3 — Anonymous (development only)
 
-Throws `InvalidOperationException` at startup when `IHostEnvironment.IsProduction()` is true unless explicitly suppressed:
+A viewer registered with no mode at all starts only when the environment is `Development`. Anywhere else an open viewer has to be asked for with `AllowAnonymous()`, and startup throws `InvalidOperationException` without it. When `IHostEnvironment.IsProduction()` is true it throws as well unless explicitly suppressed:
 
 ```csharp
 builder.Services.AddBusViewer(o =>
