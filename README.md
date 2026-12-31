@@ -221,6 +221,7 @@ public class SecureConsumer : IConsume<SecureMessage>
         var user          = _ctx.User;
         var correlationId = _ctx.CorrelationId;
         var remaining     = _ctx.GetValue("RemainingRetries");
+        var messageType   = _ctx.GetValue("MessageTypeName"); // the wire name, with or without a user
         var source        = _ctx.GetValueOf("source", RequestValueType.ServiceBusValue); // IPublishWithValues
     }
 }
